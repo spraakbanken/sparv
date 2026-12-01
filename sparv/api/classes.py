@@ -13,7 +13,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
 from types import UnionType
-from typing import Any, Literal, Self, overload
+from typing import Any, Literal, Self, TypeVar, overload
 
 import requests
 
@@ -22,6 +22,8 @@ from sparv.core.misc import get_logger, parse_annotation_list
 from sparv.core.paths import paths
 
 logger = get_logger(__name__)
+
+_ChildValue = TypeVar("_ChildValue")
 
 
 class Base(ABC):
@@ -426,11 +428,67 @@ class CommonAnnotationMixin(BaseAnnotation):
             orphan_alert: If `True`, log a warning when a child has no parent.
             with_indices: If `True`, include each value's index in the child annotation.
 
-        Yields:
+        Returns:
             For each parent, an iterator of child values or (index, value) pairs. If `append_orphans` is `True`, the
             last iterator contains the orphans.
         """
-        child_values = list(child._read(source_file))
+        return self._group_child_values(
+            source_file,
+            child,
+            child._read(source_file),
+            append_orphans=append_orphans,
+            orphan_alert=orphan_alert,
+            with_indices=with_indices,
+        )
+
+    def _get_child_attributes(
+        self,
+        source_file: str,
+        child: BaseAnnotation,
+        attributes: Iterable[BaseAnnotation],
+        *,
+        append_orphans: bool,
+        orphan_alert: bool,
+        with_indices: bool,
+    ) -> Iterator[Iterator[tuple[str, ...]] | Iterator[tuple[int, tuple[str, ...]]]]:
+        """Read attributes on the child annotation and group them by parent.
+
+        Returns:
+            One iterator per parent, over attribute tuples or indexed pairs.
+
+        Raises:
+            ValueError: If no attributes are supplied or an attribute belongs to another annotation.
+        """
+        attributes = tuple(attributes)
+        child_name = io.split_annotation(child)[0]
+        if not attributes or any(io.split_annotation(attribute)[0] != child_name for attribute in attributes):
+            raise ValueError("Provide at least one attribute, all on the child annotation.")
+
+        return self._group_child_values(
+            source_file,
+            child,
+            self._read_attributes(source_file, attributes),
+            append_orphans=append_orphans,
+            orphan_alert=orphan_alert,
+            with_indices=with_indices,
+        )
+
+    def _group_child_values(
+        self,
+        source_file: str,
+        child: BaseAnnotation,
+        values: Iterable[_ChildValue],
+        *,
+        append_orphans: bool,
+        orphan_alert: bool,
+        with_indices: bool,
+    ) -> Iterator[Iterator[_ChildValue] | Iterator[tuple[int, _ChildValue]]]:
+        """Group child values by parent, with optional indices and orphan values.
+
+        Yields:
+            An iterator of values or indexed pairs for each group.
+        """
+        child_values = list(values)
         parents, orphans = self._get_children(source_file, child, orphan_alert)
         if append_orphans:
             parents.append(orphans)
@@ -602,6 +660,58 @@ class Annotation(CommonAnnotationMixin, CommonMixin, BaseAnnotation):
         return self._get_child_values(
             self._source_file,
             child,
+            append_orphans=append_orphans,
+            orphan_alert=orphan_alert,
+            with_indices=with_indices,
+        )
+
+    @overload
+    def get_child_attributes(
+        self,
+        child: BaseAnnotation,
+        attributes: Iterable[BaseAnnotation],
+        *,
+        append_orphans: bool = False,
+        orphan_alert: bool = False,
+        with_indices: Literal[False] = False,
+    ) -> Iterator[Iterator[tuple[str, ...]]]: ...
+
+    @overload
+    def get_child_attributes(
+        self,
+        child: BaseAnnotation,
+        attributes: Iterable[BaseAnnotation],
+        *,
+        append_orphans: bool = False,
+        orphan_alert: bool = False,
+        with_indices: Literal[True],
+    ) -> Iterator[Iterator[tuple[int, tuple[str, ...]]]]: ...
+
+    def get_child_attributes(
+        self,
+        child: BaseAnnotation,
+        attributes: Iterable[BaseAnnotation],
+        *,
+        append_orphans: bool = False,
+        orphan_alert: bool = False,
+        with_indices: bool = False,
+    ) -> Iterator[Iterator[tuple[str, ...]] | Iterator[tuple[int, tuple[str, ...]]]]:
+        """Read multiple child attributes together, grouped by parent.
+
+        Args:
+            child: Annotation whose spans determine the groups.
+            attributes: One or more attributes on the child annotation, in the desired order.
+            append_orphans: If `True`, append a final group of children without a parent.
+            orphan_alert: If `True`, log a warning when a child has no parent.
+            with_indices: If `True`, pair each tuple with its index in the full child annotation.
+
+        Returns:
+            One iterator per parent, yielding tuples of attribute values or `(index, values)` pairs.
+        """
+        return self._get_child_attributes(
+            self._source_file,
+            child,
+            attributes,
             append_orphans=append_orphans,
             orphan_alert=orphan_alert,
             with_indices=with_indices,

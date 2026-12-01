@@ -18,6 +18,8 @@
 - Added `ExportInput.file()` for resolving `{file}` placeholders for a specific source file.
 - Added `with_indices=True` to `Annotation.get_child_values()`. It yields `(index, value)` pairs with indices into
   the full child annotation, so processors can write results in annotation order even when orphan children are skipped.
+- Added `Annotation.get_child_attributes()` for reading multiple attributes of each child together, grouped by parent.
+  Set `with_indices=True` to include indices into the full child annotation.
 - Added `util.misc.normalize_space_separators()` utility function.
 - Added context manager support and `drop_view()` to `util.mysql_wrapper.MySQL`.
 - Added OSC 9;4 progress reporting for terminals that support it.
