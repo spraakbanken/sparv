@@ -13,7 +13,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
 from types import UnionType
-from typing import Any, Self, overload
+from typing import Any, Literal, Self, overload
 
 import requests
 
@@ -409,26 +409,37 @@ class CommonAnnotationMixin(BaseAnnotation):
         return parent_children, orphans
 
     def _get_child_values(
-        self, source_file: str, child: Annotation, append_orphans: bool = False, orphan_alert: bool = False
-    ) -> Iterator:
+        self,
+        source_file: str,
+        child: Annotation,
+        *,
+        append_orphans: bool = False,
+        orphan_alert: bool = False,
+        with_indices: bool = False,
+    ) -> Iterator[Iterator[str] | Iterator[tuple[int, str]]]:
         """Get values of children of this annotation.
 
         Args:
             source_file: Source file for the annotation.
             child: Child annotation.
-            append_orphans: If True, append orphans to the end.
-            orphan_alert: If True, log a warning when a child has no parent.
+            append_orphans: If `True`, append orphans to the end.
+            orphan_alert: If `True`, log a warning when a child has no parent.
+            with_indices: If `True`, include each value's index in the child annotation.
 
         Yields:
-            For each parent, an iterator of values of children of this annotation. If append_orphans is True, the last
-            iterator is of orphans.
+            For each parent, an iterator of child values or (index, value) pairs. If `append_orphans` is `True`, the
+            last iterator contains the orphans.
         """
         child_values = list(child._read(source_file))
         parents, orphans = self._get_children(source_file, child, orphan_alert)
-        for parent in parents:
-            yield (child_values[child_index] for child_index in parent)
         if append_orphans:
-            yield (child_values[child_index] for child_index in orphans)
+            parents.append(orphans)
+        if with_indices:
+            for indices in parents:
+                yield ((index, child_values[index]) for index in indices)
+        else:
+            for indices in parents:
+                yield (child_values[index] for index in indices)
 
     def _get_parents(self, source_file: str, parent: BaseAnnotation, orphan_alert: bool = False) -> list:
         """Get parents of this annotation.
@@ -553,21 +564,48 @@ class Annotation(CommonAnnotationMixin, CommonMixin, BaseAnnotation):
         """
         return self._get_children(self._source_file, child, orphan_alert)
 
+    @overload
     def get_child_values(
-        self, child: Annotation, append_orphans: bool = False, orphan_alert: bool = False
-    ) -> Iterator[Iterator]:
+        self,
+        child: Annotation,
+        *,
+        append_orphans: bool = False,
+        orphan_alert: bool = False,
+        with_indices: Literal[False] = False,
+    ) -> Iterator[Iterator[str]]: ...
+
+    @overload
+    def get_child_values(
+        self,
+        child: Annotation,
+        *,
+        append_orphans: bool = False,
+        orphan_alert: bool = False,
+        with_indices: Literal[True],
+    ) -> Iterator[Iterator[tuple[int, str]]]: ...
+
+    def get_child_values(
+        self, child: Annotation, *, append_orphans: bool = False, orphan_alert: bool = False, with_indices: bool = False
+    ) -> Iterator[Iterator[str] | Iterator[tuple[int, str]]]:
         """Get values of children of this annotation.
 
         Args:
             child: Child annotation.
             append_orphans: If `True`, append orphans to the end.
             orphan_alert: If `True`, log a warning when a child has no parent.
+            with_indices: If `True`, yield `(index, value)` pairs with indices into the full child annotation.
 
         Returns:
-            An iterator with one element for each parent. Each element is an iterator of values in the child annotation.
+            An iterator with one element for each parent. Each element iterates over child values or indexed pairs.
                 If `append_orphans` is `True`, the last element is an iterator of orphans.
         """
-        return self._get_child_values(self._source_file, child, append_orphans, orphan_alert)
+        return self._get_child_values(
+            self._source_file,
+            child,
+            append_orphans=append_orphans,
+            orphan_alert=orphan_alert,
+            with_indices=with_indices,
+        )
 
     def get_parents(self, parent: BaseAnnotation, orphan_alert: bool = False) -> list:
         """Get parents of this annotation.
@@ -795,7 +833,7 @@ class AnnotationAllSourceFiles(CommonAnnotationMixin, CommonAllSourceFilesMixin,
             An iterator with one element for each parent. Each element is an iterator of values in the child annotation.
                 If append_orphans is True, the last element is an iterator of orphans.
         """
-        return self._get_child_values(source_file, child, append_orphans, orphan_alert)
+        return self._get_child_values(source_file, child, append_orphans=append_orphans, orphan_alert=orphan_alert)
 
     def get_parents(self, source_file: str, parent: BaseAnnotation, orphan_alert: bool = False) -> list:
         """Get parents of this annotation.

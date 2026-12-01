@@ -16,6 +16,8 @@
 - Added support for specifying tagsets for Sparv classes that represent input or output annotations and models. This
   allows for validation of tagset compatibility between annotators and models.
 - Added `ExportInput.file()` for resolving `{file}` placeholders for a specific source file.
+- Added `with_indices=True` to `Annotation.get_child_values()`. It yields `(index, value)` pairs with indices into
+  the full child annotation, so processors can write results in annotation order even when orphan children are skipped.
 - Added `util.misc.normalize_space_separators()` utility function.
 - Added context manager support and `drop_view()` to `util.mysql_wrapper.MySQL`.
 - Added OSC 9;4 progress reporting for terminals that support it.
