@@ -82,11 +82,7 @@ def annotate(
       - prob_format is a format string for how to print the sense probability
       - default_prob is the default value for unanalyzed senses
     """
-    word_annotation = list(word.read())
-    ref_annotation = list(ref.read())
-    lemgram_annotation = list(lemgram.read())
-    saldo_annotation = list(saldo.read())
-    pos_annotation = list(pos.read())
+    token_rows = list(token.read_attributes((word, ref, lemgram, saldo, pos)))
 
     sentences, orphans = sentence.get_children(token)
     sentences.append(orphans)
@@ -97,9 +93,7 @@ def annotate(
     process = wsd_start(wsdjar, sense_model.path, context_model.path, encoding)
 
     # Construct input and send to WSD
-    stdin = build_input(
-        sentences, word_annotation, ref_annotation, lemgram_annotation, saldo_annotation, pos_annotation, source_file
-    )
+    stdin = build_input(sentences, token_rows, source_file)
 
     if encoding:
         stdin = stdin.encode(encoding)
@@ -115,7 +109,7 @@ def annotate(
     if encoding:
         stdout = stdout.decode(encoding)
 
-    process_output(word, out, stdout, sentences, saldo_annotation, prob_format, default_prob)
+    process_output(word, out, stdout, sentences, token_rows, prob_format, default_prob)
 
     # Kill running subprocess
     util.system.kill_process(process)
@@ -168,22 +162,14 @@ def wsd_start(wsdjar: Binary, sense_model: Path, context_model: Path, encoding: 
 
 def build_input(
     sentences: list,
-    word_annotation: list[str],
-    ref_annotation: list[str],
-    lemgram_annotation: list[str],
-    saldo_annotation: list[str],
-    pos_annotation: list[str],
+    token_rows: list[tuple[str, str, str, str, str]],
     source_file: SourceFilename,
 ) -> str:
     """Construct tab-separated input for WSD.
 
     Args:
         sentences: List of sentences.
-        word_annotation: Word annotation.
-        ref_annotation: Reference annotation.
-        lemgram_annotation: Lemgram annotation.
-        saldo_annotation: SALDO annotation.
-        pos_annotation: Part-of-speech annotation.
+        token_rows: Word, reference, lemgram, SALDO sense and POS for each token.
         source_file: Source filename.
 
     Returns:
@@ -192,24 +178,19 @@ def build_input(
     rows = []
     for sentence in sentences:
         for token_index in sentence:
+            word, ref, lemgram_value, saldo, pos = token_rows[token_index]
             mwe = False
-            word = word_annotation[token_index]
             if re.search(r"\s", word):
                 logger.warning(
                     "Found whitespace in token %r in source file %r; replacing with underscore.", word, source_file
                 )
                 word = re.sub(r"\s", "_", word)
-            ref = ref_annotation[token_index]
-            pos = pos_annotation[token_index].lower()
-            saldo = (
-                saldo_annotation[token_index].strip(util.constants.AFFIX)
-                if saldo_annotation[token_index] != util.constants.AFFIX
-                else "_"
-            )
+            pos = pos.lower()
+            saldo = saldo.strip(util.constants.AFFIX) if saldo != util.constants.AFFIX else "_"
             if "_" in saldo and len(saldo) > 1:
                 mwe = True
 
-            lemgram, simple_lemgram = make_lemgram(lemgram_annotation[token_index], word, pos)
+            lemgram, simple_lemgram = make_lemgram(lemgram_value, word, pos)
 
             if mwe:
                 lemgram = remove_mwe(lemgram)
@@ -227,7 +208,7 @@ def process_output(
     out: Output,
     stdout: str,
     in_sentences: list,
-    saldo_annotation: list[str],
+    token_rows: list[tuple[str, str, str, str, str]],
     prob_format: str,
     default_prob: float,
 ) -> None:
@@ -246,7 +227,8 @@ def process_output(
             out_prob = out_tok.split("\t")[6]
             out_prob = [i for i in out_prob.split("|") if i != "_"]
             out_meanings = [i for i in out_tok.split("\t")[5].split("|") if i != "_"]
-            saldo = [i for i in saldo_annotation[in_tok].strip(util.constants.AFFIX).split(util.constants.DELIM) if i]
+            saldo_value = token_rows[in_tok][3]
+            saldo = [i for i in saldo_value.strip(util.constants.AFFIX).split(util.constants.DELIM) if i]
 
             new_saldo = []
             if out_prob:

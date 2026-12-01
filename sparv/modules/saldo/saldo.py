@@ -218,9 +218,10 @@ def main(
     # allowed to span over other verbs)
     skip_pos_check = min_precision == 0.0
 
-    word_annotation = list(word.read())
-    ref_annotation = list(reference.read())
-    msd_annotation = list(msd.read()) if msd else word.create_empty_attribute()
+    if msd:
+        token_rows = list(token.read_attributes((word, reference, msd)))
+    else:
+        token_rows = [(form, ref, "") for form, ref in token.read_attributes((word, reference))]
 
     sentences, orphans = sentence.get_children(token)
     sentences.append(orphans)
@@ -235,11 +236,10 @@ def main(
         incomplete_multis: list[_IncompleteMulti] = []
         complete_multis = []  # ([ref], annotation)
         sentence_tokens = {}
+        sentence_msds = [token_rows[index][2] for index in sent] if not skip_multiword else []
 
         for token_index in sent:
-            the_word = word_annotation[token_index]
-            ref = ref_annotation[token_index]
-            msdtag = msd_annotation[token_index] if msd else ""
+            the_word, ref, msdtag = token_rows[token_index]
 
             annotation_info = {}
             sentence_tokens[ref] = {"token_index": token_index, "annotations": annotation_info}
@@ -262,8 +262,7 @@ def main(
                     msdtag,
                     max_gaps,
                     ann_tags_words,
-                    msd_annotation,
-                    sent,
+                    sentence_msds,
                     skip_pos_check,
                 )
 
@@ -378,8 +377,7 @@ def _find_multiword_expressions(
     msd_tag: str,
     max_gaps: int,
     ann_tags_words: list,
-    msd_annotation: list,
-    sent: list[int],
+    sentence_msds: list[str],
     skip_pos_check: bool,
 ) -> None:
     """Find multiword expressions.
@@ -392,8 +390,7 @@ def _find_multiword_expressions(
         msd_tag: The MSD tag of the current word.
         max_gaps: Maximum number of gaps allowed in a multiword expression.
         ann_tags_words: List of possible annotations for the words.
-        msd_annotation: MSD annotation for whole source file.
-        sent: Token indices for the current sentence.
+        sentence_msds: MSD tags in the current sentence, in token order.
         skip_pos_check: Whether to skip part-of-speech checking.
     """
     words_lower = {w.lower() for w in words}
@@ -412,8 +409,7 @@ def _find_multiword_expressions(
             to_remove.append(i)
         elif seeking_word.lower() in words_lower and (
             # Last word may not be PP if this is a particle-multi-word
-            skip_pos_check
-            or not (len(multi.remaining_words) == 1 and multi.is_particle and msd_tag.startswith("PP"))
+            skip_pos_check or not (len(multi.remaining_words) == 1 and multi.is_particle and msd_tag.startswith("PP"))
         ):
             multi.last_word_was_gap = False
             del multi.remaining_words[0]
@@ -424,7 +420,7 @@ def _find_multiword_expressions(
                 to_remove.append(i)
 
                 # Create a list of msdtags of words belonging to the completed multi-word expr.
-                msdtag_list = [msd_annotation[sent[int(r) - 1]] for r in multi.refs]
+                msdtag_list = [sentence_msds[int(r) - 1] for r in multi.refs]
 
                 # For completed verb multis, check that at least one of the words is a verb
                 if not skip_pos_check and "..vbm." in multi.annotation["lem"][0]:

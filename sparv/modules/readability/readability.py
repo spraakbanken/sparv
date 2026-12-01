@@ -89,14 +89,13 @@ def ovix(
     fmt: str = "%.2f",
 ) -> None:
     """Create OVIX annotation for text."""
-    text_children, _orphans = text.get_children(word)
-    logger.progress(total=len(text_children) + 1)
-    word_pos = list(word.read_attributes((word, pos)))
+    logger.progress(total=len(text) + 1)
+    text_children = text.get_child_attributes(word, (word, pos))
 
     # Calculate OVIX for every text element
     ovix_annotation = []
     for text_chunk in text_children:
-        in_words = list(actual_words([word_pos[token_index] for token_index in text_chunk], skip_pos))
+        in_words = list(actual_words(text_chunk, skip_pos))
         ovix_annotation.append(fmt % ovix_calc(in_words))
         logger.progress()
 
@@ -197,11 +196,11 @@ def nominal_ratio_calc(pos: list[str], noun_pos: Iterable[str], verb_pos: Iterab
         return float("inf")
 
 
-def actual_words(cols: Iterable[tuple[str, str]], skip_pos: Iterable[str]) -> Iterable[str]:
+def actual_words(cols: Iterable[tuple[str, ...]], skip_pos: Iterable[str]) -> Iterable[str]:
     """Remove words with punctuation and delimiter POS (provided by skip_pos).
 
     Args:
-        cols: List of tuples with word and POS.
+        cols: Pairs of word and POS values.
         skip_pos: List of POS to skip.
 
     Yields:

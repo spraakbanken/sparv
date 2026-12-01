@@ -47,18 +47,14 @@ def contextual(
     """
     geo_model = load_model(model, language=language)
 
-    ne_type_annotation = list(ne_type.read())
-    ne_subtype_annotation = list(ne_subtype.read())
-    ne_name_annotation = list(ne_name.read())
-
-    children_chunk_ne, _orphans = chunk.get_children(ne_type)
+    children_chunk_ne = chunk.get_child_attributes(ne_type, (ne_type, ne_subtype, ne_name))
     out_annotation = chunk.create_empty_attribute()
 
     for chunk_index, chunk_nes in enumerate(children_chunk_ne):
         chunk_locations = []
-        for n in chunk_nes:
-            if ne_type_annotation[n] == "LOC" and "PPL" in ne_subtype_annotation[n]:
-                location_text = ne_name_annotation[n].replace("\n", " ").replace("  ", " ")
+        for entity_type, subtype, name in chunk_nes:
+            if entity_type == "LOC" and "PPL" in subtype:
+                location_text = name.replace("\n", " ").replace("  ", " ")
                 location_data = geo_model.get(location_text.lower())
                 if location_data:
                     chunk_locations.append((location_text, list(location_data)))

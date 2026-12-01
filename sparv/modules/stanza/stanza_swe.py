@@ -396,11 +396,7 @@ def dep_parse(
             f"sentence{'s' if skipped_batch > 1 else ''} will not be annotated."
         )
 
-    word_vals = list(word.read())
-    baseform_vals = list(baseform.read())
-    msd_vals = list(msd.read())
-    feats_vals = list(feats.read())
-    ref_vals = list(ref.read())
+    token_rows = list(token.read_attributes((word, baseform, msd, feats, ref)))
 
     dephead = word.create_empty_attribute()
     dephead_ref = word.create_empty_attribute()
@@ -410,7 +406,7 @@ def dep_parse(
         if not sentences:
             continue
 
-        document = _build_doc(sentences, word_vals, baseform_vals, msd_vals, feats_vals, ref_vals)
+        document = _build_doc(sentences, token_rows)
 
         # Init Stanza Pipeline
         nlp = _create_pipeline(
@@ -500,18 +496,12 @@ def pos_backoff_hunpos(
     )
 
 
-def _build_doc(
-    sentences: list, word: list[str], baseform: list[str], msd: list[str], feats: list[str], ref: list[str]
-) -> list[list[dict]]:
+def _build_doc(sentences: list, token_rows: list[tuple[str, str, str, str, str]]) -> list[list[dict]]:
     """Build stanza input for dependency parsing.
 
     Args:
         sentences: List of sentences.
-        word: List of words.
-        baseform: List of baseforms.
-        msd: List of part-of-speech tags.
-        feats: List of features.
-        ref: List of sentence-relative positions of the tokens.
+        token_rows: Word, baseform, MSD, features and sentence-relative reference for each token.
 
     Returns:
         List of lists of dictionaries representing the document, where the inner lists represent sentences and the
@@ -520,15 +510,16 @@ def _build_doc(
     document = []
     for sent in sentences:
         in_sent = []
-        for i in sent:
+        for token_index in sent:
+            word, baseform, msd, feats, ref = token_rows[token_index]
             # Format feats
-            feats_list = util.misc.set_to_list(feats[i])
+            feats_list = util.misc.set_to_list(feats)
             feats_str = "_" if not feats_list else "|".join(feats_list)
             # Format baseform
-            baseform_list = util.misc.set_to_list(baseform[i])
-            baseform_str = word[i] if not baseform_list else baseform_list[0]
+            baseform_list = util.misc.set_to_list(baseform)
+            baseform_str = word if not baseform_list else baseform_list[0]
 
-            token_dict = {"id": int(ref[i]), "text": word[i], "lemma": baseform_str, "xpos": msd[i], "feats": feats_str}
+            token_dict = {"id": int(ref), "text": word, "lemma": baseform_str, "xpos": msd, "feats": feats_str}
             in_sent.append(token_dict)
             # logger.debug("\t".join(str(v) for v in token_dict.values()))
         if in_sent:

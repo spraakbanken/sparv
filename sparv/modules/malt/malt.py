@@ -131,26 +131,21 @@ def annotate(
             len(orphans),
         )
 
-    word_annotation = list(word.read())
-    pos_annotation = list(pos.read())
-    msd_annotation = list(msd.read())
-    ref_annotation = list(ref.read())
+    token_rows = list(token.read_attributes((word, pos, msd, ref)))
 
     def conll_token(nr: int, token_index: int) -> str:
         """Create a CoNLL token string.
 
         Args:
             nr: Token number.
-            token_index: Index of the token in the sentence.
+            token_index: Index of the token in the source file.
 
         Returns:
             str: CoNLL token string.
         """
-        form = word_annotation[token_index]
-        lemma = UNDEF
-        pos = cpos = pos_annotation[token_index]
-        feats = re.sub(r"[ ,.]", "|", msd_annotation[token_index]).replace("+", "/")
-        return TAG_SEP.join((str(nr), form, lemma, cpos, pos, feats))
+        form, tag, features, _ = token_rows[token_index]
+        feats = re.sub(r"[ ,.]", "|", features).replace("+", "/")
+        return TAG_SEP.join((str(nr), form, UNDEF, tag, tag, feats))
 
     stdin_text = SENT_SEP.join(
         TOK_SEP.join(conll_token(n + 1, token_index) for n, token_index in enumerate(sent)) for sent in sentences
@@ -197,8 +192,13 @@ def annotate(
             out_deprel_annotation[token_index] = None if deprel == UNDEF else deprel
 
             head = int(cols[HEAD_COLUMN])
-            out_dephead_annotation[token_index] = str(sent[head - 1]) if head else "-"
-            out_dephead_ref_annotation[token_index] = str(ref_annotation[sent[head - 1]]) if head else ""
+            if head:
+                head_index = sent[head - 1]
+                out_dephead_annotation[token_index] = str(head_index)
+                out_dephead_ref_annotation[token_index] = token_rows[head_index][3]
+            else:
+                out_dephead_annotation[token_index] = "-"
+                out_dephead_ref_annotation[token_index] = ""
 
     out_dephead.write(out_dephead_annotation)
     out_dephead_ref.write(out_dephead_ref_annotation)
