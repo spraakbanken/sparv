@@ -218,12 +218,7 @@ def wordpicture(
     """
     compiled_rel_patterns = _compile_rel_patterns(rel_patterns)
 
-    text_sentences, _ = text.get_children(sentence_id)
-    text_sentences = list(text_sentences)
-
     sentence_tokens, _ = sentence_id.get_children(word)
-    sentence_tokens = list(sentence_tokens)
-    sentence_ids = list(sentence_id.read())
 
     logger.progress(total=len(sentence_tokens) + 1)
 
@@ -231,9 +226,8 @@ def wordpicture(
 
     triples = set()
 
-    for text_index, sentence_batch in enumerate(text_sentences):
-        for sentence_index in sentence_batch:
-            sent_id = sentence_ids[sentence_index]
+    for text_index, sentence_batch in enumerate(text.get_child_values(sentence_id, with_indices=True)):
+        for sentence_index, sent_id in sentence_batch:
             sent: list[int] = sentence_tokens[sentence_index]
             incomplete: dict[int, list[tuple[int, tuple[str, dict]]]] = {}  # Tokens looking for heads, with head as key
             tokens: dict[int, dict] = {}  # Tokens in same sentence, with token_index as key

@@ -79,9 +79,8 @@ def annotate(
         sentence: Sentence annotation.
         encoding: Encoding to use for the input and output.
     """
-    sentences, _orphans = sentence.get_children(word)
-    word_annotation = list(word.read())
-    stdin = SENT_SEP.join(TOK_SEP.join(word_annotation[token_index] for token_index in sent) for sent in sentences)
+    sentences = [list(sent) for sent in sentence.get_child_values(word, with_indices=True)]
+    stdin = SENT_SEP.join(TOK_SEP.join(value for _, value in sent) for sent in sentences)
     args = ["-token", "-lemma", "-no-unknown", "-eos-tag", "<eos>", model.path]
 
     stdout, stderr = util.system.call_binary(tt_binary, args, stdin, encoding=encoding)
@@ -91,7 +90,7 @@ def annotate(
     out_upos_annotation = word.create_empty_attribute()
     out_pos_annotation = word.create_empty_attribute()
     for sent, tagged_sent in zip(sentences, stdout.strip().split(SENT_SEP), strict=True):
-        for token_id, tagged_token in zip(sent, tagged_sent.strip().split(TOK_SEP), strict=True):
+        for (token_id, _), tagged_token in zip(sent, tagged_sent.strip().split(TOK_SEP), strict=True):
             cols = tagged_token.strip().split(TAG_SEP)
             if len(cols) >= TAG_COLUMN + 1:
                 tag = cols[TAG_COLUMN]
@@ -106,7 +105,7 @@ def annotate(
     # Write lemma annotations.
     out_lemma_annotation = word.create_empty_attribute()
     for sent, tagged_sent in zip(sentences, stdout.strip().split(SENT_SEP), strict=True):
-        for token_id, tagged_token in zip(sent, tagged_sent.strip().split(TOK_SEP), strict=True):
+        for (token_id, _), tagged_token in zip(sent, tagged_sent.strip().split(TOK_SEP), strict=True):
             cols = tagged_token.strip().split(TAG_SEP)
             if len(cols) >= LEM_COLUMN + 1:
                 lem = cols[LEM_COLUMN]

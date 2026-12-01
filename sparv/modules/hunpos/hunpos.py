@@ -158,11 +158,8 @@ def main(
                 return f"[[{p[0]}]]"
         return w
 
-    sentences, _orphans = sentence.get_children(word)
-    token_word = list(word.read())
-    stdin = SENT_SEP.join(
-        TOK_SEP.join(replace_word(token_word[token_index]) for token_index in sent) for sent in sentences
-    )
+    sentences = [list(sent) for sent in sentence.get_child_values(word, with_indices=True)]
+    stdin = SENT_SEP.join(TOK_SEP.join(replace_word(value) for _, value in sent) for sent in sentences)
     args: list[Any] = [model.path]
     if morphtable:
         args.extend(["-m", morphtable.path])
@@ -170,7 +167,7 @@ def main(
 
     out_annotation = word.create_empty_attribute()
     for sent, tagged_sent in zip(sentences, stdout.strip().split(SENT_SEP), strict=True):
-        for token_index, tagged_token in zip(sent, tagged_sent.strip().split(TOK_SEP), strict=True):
+        for (token_index, _), tagged_token in zip(sent, tagged_sent.strip().split(TOK_SEP), strict=True):
             tag = tagged_token.strip().split(TAG_SEP)[TAG_COLUMN]
             tag = tag_mapping_dict.get(tag, tag)
             out_annotation[token_index] = tag
