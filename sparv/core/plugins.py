@@ -5,8 +5,9 @@ import json
 import shutil
 import subprocess
 import sys
-from importlib.metadata import Distribution, entry_points
+from importlib.metadata import Distribution, entry_points, version
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import rich.box
 from rich.table import Table
@@ -38,13 +39,16 @@ def check_pip_and_uv() -> tuple[bool, str | None]:
     return pip_available, uv
 
 
-def install_plugin(plugin_package: str, editable: bool = True, verbose: bool = False) -> bool:
+def install_plugin(
+    plugin_package: str, editable: bool = True, verbose: bool = False, *, allow_sparv_reinstall: bool = False
+) -> bool:
     """Install a Sparv plugin.
 
     Args:
         plugin_package: The plugin to install. Either a package name on PyPI, a local directory, or a full URL.
         editable: Install the plugin in editable mode. Only applicable for local directories.
-        verbose: Print output from pip.
+        verbose: Print output from the installer.
+        allow_sparv_reinstall: Allow the installer to replace the running Sparv installation.
 
     Returns:
         True if the plugin was successfully installed, False otherwise.
@@ -67,12 +71,27 @@ def install_plugin(plugin_package: str, editable: bool = True, verbose: bool = F
     else:
         installer = [uv, "pip", "install", "--python", sys.executable]
 
-    result = subprocess.run([*installer, *extra_args, plugin_package], capture_output=True, check=False)
+    if allow_sparv_reinstall:
+        result = subprocess.run([*installer, *extra_args, plugin_package], capture_output=True, check=False)
+    else:
+        sparv_version = version("sparv")
+        with TemporaryDirectory() as temp_dir:
+            constraints = Path(temp_dir, "constraints.txt")
+            constraints.write_text(f"sparv=={sparv_version}\n", encoding="utf-8")
+            installer.extend(["--constraint", str(constraints)])
+            if not pip_available:
+                installer.extend(["--no-sources-package", "sparv"])
+            result = subprocess.run([*installer, *extra_args, plugin_package], capture_output=True, check=False)
     if verbose:
         console.print(result.stdout.decode())
         console.print(result.stderr.decode())
     if result.returncode != 0:
         console.print(f"Plugin {plugin_package!r} could not be installed:\n\n{result.stderr.decode()}")
+        if not allow_sparv_reinstall:
+            console.print(
+                "If the plugin requires a different Sparv version, "
+                "update Sparv separately or use --allow-sparv-reinstall."
+            )
         return False
 
     console.print(f"Plugin {plugin_package!r} installed successfully.")

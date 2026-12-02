@@ -302,9 +302,8 @@ Please follow the installation instructions given in the fast_align repository a
 ## Installing and Uninstalling Plugins
 
 Sparv plugins are managed using the `sparv plugins` command. This command allows you to **install**, **uninstall**, and
-**list** plugins. Under the hood, plugins are standard Python packages, so Sparv relies on `pip` to handle
-installations. This means you can install plugins from any source supported by `pip`, such as PyPI, remote repositories,
-or local directories.
+**list** plugins. Plugins are standard Python packages. Sparv uses `pip` if it is available in the current Python
+environment, or `uv` otherwise. Both support installation from PyPI, remote repositories, and local directories.
 
 ### Installing Plugins
 

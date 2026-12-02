@@ -436,6 +436,9 @@ def main(argv: list[str] | None = None) -> bool:
         action="store_true",
         help="Install the plugin in editable mode (only when installing from a local directory)",
     )
+    plugins_install_parser.add_argument(
+        "--allow-sparv-reinstall", action="store_true", help="Allow the installer to replace Sparv"
+    )
     plugins_install_parser.add_argument("-v", "--verbose", action="store_true", help="Show more details")
 
     # Sub-command: list
@@ -626,9 +629,17 @@ def main(argv: list[str] | None = None) -> bool:
         from sparv.core import plugins
 
         if args.plugins_command == "install":
+            success = True
             for plugin in args.plugin:
-                plugins.install_plugin(plugin, editable=args.editable, verbose=args.verbose)
-        elif args.plugins_command == "uninstall":
+                if not plugins.install_plugin(
+                    plugin,
+                    editable=args.editable,
+                    verbose=args.verbose,
+                    allow_sparv_reinstall=args.allow_sparv_reinstall,
+                ):
+                    success = False
+            return success
+        if args.plugins_command == "uninstall":
             for plugin in args.plugin:
                 plugins.uninstall_plugin(plugin, verbose=args.verbose)
         elif args.plugins_command == "list":

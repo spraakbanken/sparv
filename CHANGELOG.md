@@ -38,6 +38,8 @@
 
 - Dropped support for Python 3.10.
 - The recommended way to install Sparv is now by using `uv` instead of `pipx`.
+- `sparv plugins install` keeps the installed Sparv version unless `--allow-sparv-reinstall` is given.
+  When using uv, it also ignores plugin-supplied source overrides for Sparv by default.
 - Removed the old CRF tokenizer and the bundled FreeLing presets.
 - The default configuration file shipped with Sparv is now empty, and any changes to this file will be preserved when
   upgrading Sparv and running `sparv setup` again.
