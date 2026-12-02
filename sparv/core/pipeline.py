@@ -763,12 +763,12 @@ class RuleBuilder:
         items = []
         for annotation, export_name in full_annotations.items():
             if param_value.is_input:
+                ann_path = annotation_path(annotation.name)
                 if param_type == ExportAnnotationsAllSourceFiles:
-                    rule.inputs.extend(
-                        self._expand_for_all_files(paths.work_dir / annotation_path(annotation.name))
-                    )
+                    rule.inputs.extend(self._expand_for_all_files(paths.work_dir / ann_path))
                 else:
-                    rule.inputs.append(paths.work_dir / annotation_path(annotation.name))
+                    # The per-file wildcard already includes the work directory for annotators.
+                    rule.inputs.append(ann_path if rule.is_annotator else paths.work_dir / ann_path)
             items.append((annotation, export_name))
         param_value.items = items
         rule.parameters[param_name] = param_value
@@ -780,13 +780,12 @@ class RuleBuilder:
             param_value = param_type(param_value)
         param_value.raw_list = sparv_config.get(param_value.config_name)
         rule.parameters[param_name] = param_value
+        structure_path = annotation_path(io.STRUCTURE_FILE, data=True)
         if param_type == SourceAnnotationsAllSourceFiles:
             rule.parameters[param_name].source_files = self.pipeline.source_files
-            rule.inputs.extend(
-                self._expand_for_all_files(paths.work_dir / annotation_path(io.STRUCTURE_FILE, data=True))
-            )
+            rule.inputs.extend(self._expand_for_all_files(paths.work_dir / structure_path))
         else:
-            rule.inputs.append(paths.work_dir / annotation_path(io.STRUCTURE_FILE, data=True))
+            rule.inputs.append(structure_path if rule.is_annotator else paths.work_dir / structure_path)
 
     def _handle_header_annotations(self, param_name: str, param_value: Any, param_type: type) -> None:
         """Handle HeaderAnnotations/HeaderAnnotationsAllSourceFiles type parameters."""
