@@ -568,7 +568,7 @@ def importer(
     regardless of what is listed in `outputs`.
 
     If `text_annotation` is given, it names which output should be used as the imported corpus text; this will set the
-    `import.text_annotation` config variable unless `classes.text` is already set.
+    `import.text_annotation` config variable if neither `import.text_annotation` nor `classes.text` is set.
 
     Two outputs are implicit and need not be listed in `outputs`: the corpus text (written using the `Text` class) and
     the list of annotations created from existing markup (written using the `SourceStructure` class).
@@ -793,6 +793,7 @@ def _add_to_registry(annotator: dict, skip_language_check: bool = False) -> None
         annotator["type"] == Annotator.importer
         and rule_name == sparv_config.get("import.importer")
         and annotator["text_annotation"]
+        and not sparv_config.get("import.text_annotation")
         and not sparv_config.get("classes.text")
     ):
         sparv_config.set_value("import.text_annotation", annotator["text_annotation"])
