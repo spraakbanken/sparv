@@ -16,6 +16,8 @@
 - Added support for specifying tagsets for Sparv classes that represent input or output annotations and models. This
   allows for validation of tagset compatibility between annotators and models.
 - Added `ExportInput.file()` for resolving `{file}` placeholders for a specific source file.
+- Added `Config(deprecated_aliases=...)` so plugins can rename configuration keys while accepting old names with a
+  warning. The generated JSON Schema marks the aliases as deprecated.
 - Added `with_indices=True` to `Annotation.get_child_values()`. It yields `(index, value)` pairs with indices into
   the full child annotation, so processors can write results in annotation order even when orphan children are skipped.
 - Added `Annotation.get_child_attributes()` for reading multiple attributes of each child together, grouped by parent.

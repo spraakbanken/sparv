@@ -294,6 +294,12 @@ object specifies the name of the parameter, a description, and optionally a defa
 parameters for specifying constraints on the configuration value, described in the Config Validation section below. The
 description is mandatory, and will be visible in the help texts when running `sparv modules`.
 
+!!! note "Renaming Config Parameters"
+    If in the future you want to rename a configuration parameter, you can do so without breaking existing corpus
+    configurations. List the previous full names of the parameter in the `deprecated_aliases` argument of the `Config`
+    class. For example: `Config("mymodule.new_param", ..., deprecated_aliases=["mymodule.old_param"])`. Sparv will
+    accept the old names in config files and warn users to switch to the current name.
+
 Once declared, these configuration parameters can be referenced in the function signatures of Sparv processors, either
 by using the `Config` class, or by using a special placeholder syntax in other Sparv class parameters. This placeholder
 syntax uses square brackets to refer to a configuration key, for example: `Model("[wsd.sense_model]")`. When Sparv

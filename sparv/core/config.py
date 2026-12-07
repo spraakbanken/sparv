@@ -1,4 +1,7 @@
-"""Functions for parsing Sparv configuration files."""
+"""Load and combine Sparv's configuration files.
+
+The corpus config takes precedence over its parent files, and global defaults fill in missing values.
+"""
 # ruff: noqa: PLW0603
 
 from __future__ import annotations
@@ -31,10 +34,11 @@ PRESETS_DIR = paths.presets_dir
 PARENT = "parent"
 MAX_THREADS = "threads"
 
-config = {}  # Full configuration
+config = {}  # Effective full config used by Sparv
 presets = {}  # Annotation presets, needs to be global (accessed by Snakefile)
-_config_user = {}  # Local corpus config (config.yaml)
-_config_default = {}  # Default config (config_default.yaml)
+_user_classes = {}  # Corpus and parent classes, before adding preset and global classes
+_config_default = {}  # Default config (from config_default.yaml)
+_file_keys: dict[tuple[str, ...], Path | None] = {}  # First source of each key, for alias conflict diagnostics
 
 # Dict with info about config structure, prepopulated with some module-independent keys
 config_structure = {
@@ -67,6 +71,7 @@ config_usage = defaultdict(set)  # For each config key, a list of annotators usi
 
 class Unset:
     """Class used to represent a config value that is not set."""
+
     def __bool__(self) -> bool:
         """Return False."""
         return False
@@ -101,6 +106,20 @@ def read_yaml(yaml_file: str | Path) -> dict:
     return data or {}
 
 
+def _record_file_keys(
+    values: dict, source: Path | None, prefix: tuple[str, ...] = (), ancestors: tuple[int, ...] = ()
+) -> None:
+    """Remember which keys were in the input, even if they are hidden by a later merge."""
+    ancestors = (*ancestors, id(values))  # Track ancestors to avoid infinite recursion on circular references
+    for key, value in values.items():
+        if not isinstance(key, str):
+            continue
+        path = (*prefix, key)
+        _file_keys.setdefault(path, source)
+        if isinstance(value, dict) and id(value) not in ancestors:
+            _record_file_keys(value, source, path, ancestors)
+
+
 def load_config(config_file: str | Path | None, config_dict: dict | None = None) -> None:
     """Load both the default config and corpus config, and merge them into one config structure.
 
@@ -112,53 +131,43 @@ def load_config(config_file: str | Path | None, config_dict: dict | None = None)
         SparvErrorMessage: If the config cannot be parsed.
     """
     assert not (config_file and config_dict), "config_file and config_dict cannot be used together"
+    global _config_default, _user_classes, _file_keys, config
+    _file_keys = {}
+
     # Read default config
-    global _config_default
     if DEFAULT_CONFIG.is_file():
         _config_default = read_yaml(DEFAULT_CONFIG)
+        _record_file_keys(_config_default, DEFAULT_CONFIG)
     else:
         logger.warning("Default config file is missing: %s", DEFAULT_CONFIG)
         _config_default = {}
 
+    def read_corpus_config(path: Path) -> dict:
+        """Read a config file, filling in missing values from its parents.
+
+        Returns:
+            The merged config from this file and its parents.
+        """
+        values = read_yaml(path)
+        _record_file_keys(values, path)
+        parents = values.get(PARENT) or []
+        if isinstance(parents, str):
+            parents = [parents]
+        combined_parents = {}
+        for parent in parents:
+            parent_values = read_corpus_config(path.parent / parent)
+            _merge_dicts(parent_values, combined_parents)
+            combined_parents = parent_values
+        _merge_dicts(values, combined_parents)
+        return values
+
     if config_file:
-        # Read corpus config
-        global _config_user
-        _config_user = read_yaml(config_file) or {}
-
-        def handle_parents(cfg: dict, current_dir: Path = Path()) -> dict:
-            """Combine parent configs recursively.
-
-            Args:
-                cfg: Config dictionary.
-                current_dir: Current directory.
-
-            Returns:
-                Combined config.
-            """
-            combined_parents = {}
-            if parents := cfg.get(PARENT):
-                if isinstance(parents, str):
-                    parents = [parents]
-                for parent in parents:
-                    parent_path = current_dir / parent
-                    config_parent = read_yaml(parent_path)
-                    config_parent = handle_parents(config_parent, parent_path.parent)
-                    _merge_dicts(config_parent, combined_parents)
-                    combined_parents = config_parent
-                _merge_dicts(cfg, combined_parents)
-            return cfg
-
-        # If parent configs are specified, inherit their contents
-        _config_user = handle_parents(_config_user)
-    elif config_dict:
-        _config_user = config_dict
+        config = read_corpus_config(Path(config_file))
     else:
-        _config_user = {}
-
-    # Merge default and corpus config and save to global config variable
-    global config
-    config = copy.deepcopy(_config_user)
-    _merge_dicts(config, _config_default)
+        config = copy.deepcopy(config_dict or {})
+        _record_file_keys(config, None)
+    _user_classes = copy.deepcopy(config.get("classes", {}))
+    _merge_dicts(config, copy.deepcopy(_config_default))
 
     # Ensure that the root level only contains dictionaries or lists to avoid issues
     for key in config:
@@ -293,6 +302,81 @@ def _merge_dicts_replace(d: dict, new_dict: dict) -> None:
                 d[k] = v
 
 
+def _pop_value(name: str, values: dict) -> None:
+    """Remove a dotted key if it exists.
+
+    Args:
+        name: Dotted key to remove.
+        values: Dictionary to remove key from.
+    """
+    section, _, key = name.rpartition(".")
+    try:
+        parent = _get(section, values) if section else values
+    except (KeyError, TypeError):
+        return
+    if isinstance(parent, dict):
+        parent.pop(key, None)
+
+
+def _rename_config_key(alias: str, name: str, values: dict) -> None:
+    """Move a deprecated key to its canonical name, keeping any runtime value already set there.
+
+    Raises:
+        SparvErrorMessage: If the canonical key cannot be set in the given config structure.
+    """
+    try:
+        value = _get(alias, values)
+    except (KeyError, TypeError):
+        return
+    try:
+        set_value(name, value, overwrite=False, config_dict=values)
+    except (AttributeError, TypeError):
+        raise SparvErrorMessage(f"Cannot use '{alias}' for '{name}'. Check the config section structure.") from None
+    _pop_value(alias, values)
+
+
+def resolve_deprecated_aliases(cfg: Config) -> None:
+    """Resolve a deprecated name after checking that the config files use a single spelling.
+
+    Raises:
+        SparvErrorMessage: If the config files mix names for the same option.
+    """
+    if not cfg.deprecated_aliases:
+        return
+
+    present = {}
+    for name in (cfg.name, *cfg.deprecated_aliases):
+        path = tuple(name.split("."))
+        if path in _file_keys:
+            present[name] = _file_keys[path]
+
+    # Config option is not used.
+    if not present:
+        return
+
+    # Multiple names for the same config option were used.
+    if len(present) > 1:
+        locations = ", ".join(
+            f"'{name}' in {str(source)!r}" if source else f"'{name}' in the corpus config"
+            for name, source in present.items()
+        )
+        raise SparvErrorMessage(
+            f"Multiple names for the same config option were used: {locations}. "
+            "Use one spelling across the corpus config, its parent files and the global defaults. "
+            f"To migrate, keep the intended value in each file and use '{cfg.name}' wherever the option is set."
+        )
+
+    # Exactly one name for the config option was used, and it is the canonical name.
+    name = next(iter(present))
+    if name == cfg.name:
+        return
+
+    # A deprecated name was used, so rename it to the canonical name and warn the user.
+    _rename_config_key(name, cfg.name, config)
+    _rename_config_key(name, cfg.name, _config_default)
+    logger.warning("Config option '%s' is deprecated. Use '%s' instead.", name, cfg.name)
+
+
 def add_to_structure(cfg: Config, annotator: str | None = None) -> None:
     """Add config variable to config structure.
 
@@ -301,6 +385,8 @@ def add_to_structure(cfg: Config, annotator: str | None = None) -> None:
         annotator: Name of annotator using the config.
     """
     set_value(cfg.name, {"_cfg": cfg, "_source": "module"}, config_dict=config_structure)
+    for alias in cfg.deprecated_aliases:
+        set_value(alias, {"_cfg": cfg, "_source": "module", "_deprecated_alias": True}, config_dict=config_structure)
 
     if annotator:
         add_config_usage(cfg.name, annotator)
@@ -349,8 +435,11 @@ def validate_module_config() -> None:
     """
     for config_key in config_usage:
         try:
-            _get(config_key, config_structure)
+            # Catch both undeclared keys (throwing KeyError) and deprecated aliases.
+            declared = not _get(config_key, config_structure).get("_deprecated_alias")
         except KeyError:
+            declared = False
+        if not declared:
             annotators = config_usage[config_key]
             raise SparvErrorMessage(
                 "The annotator{} {} {} trying to access the config key '{}' which isn't declared anywhere.".format(
@@ -361,7 +450,7 @@ def validate_module_config() -> None:
                 ),
                 "sparv",
                 "config",
-            ) from None
+            )
 
 
 def load_presets(lang: str, lang_variety: str | None) -> dict:
@@ -455,8 +544,8 @@ def apply_presets() -> None:
             "token:ref": "<token>:misc.ref",
         },
     )
-    user_classes = _config_user.get("classes", {}).copy()
-    _merge_dicts(all_preset_classes, default_classes)
+    user_classes = copy.deepcopy(_user_classes)
+    _merge_dicts(all_preset_classes, copy.deepcopy(default_classes))
     _merge_dicts(user_classes, all_preset_classes)
     config["classes"] = user_classes
 
@@ -482,6 +571,26 @@ def handle_text_annotation() -> None:
         set_default("classes.text", text_ann)
 
 
+def _inheritable_values(source_values: dict, target_structure: dict) -> dict:
+    """Select values that match canonical options in the target config.
+
+    Returns:
+        The subset of source values that can be inherited.
+    """
+    inherited = {}
+    for key, value in source_values.items():
+        declaration = target_structure.get(key)
+        if declaration is None or declaration.get("_deprecated_alias"):
+            continue
+        if "_cfg" in declaration:
+            inherited[key] = value
+        elif isinstance(value, dict):
+            children = _inheritable_values(value, declaration)
+            if children:
+                inherited[key] = children
+    return inherited
+
+
 def inherit_config(source: str, target: str) -> None:
     """Let 'target' inherit config values from 'source' for every key that is supported and not already populated.
 
@@ -492,12 +601,10 @@ def inherit_config(source: str, target: str) -> None:
         source: Module name of the source.
         target: Module name of the target.
     """
-    for key in config.get(source, []):
-        if key in config_structure.get(target, []):
-            value = None
-            try:
-                value = _get(f"{target}.{key}")
-            except KeyError:
-                pass
-            if value is None:
-                set_value(f"{target}.{key}", config[source][key])
+    source_values = config.get(source)
+    if not isinstance(source_values, dict):
+        return
+    for key, value in _inheritable_values(source_values, config_structure.get(target, {})).items():
+        name = f"{target}.{key}"
+        if get(name) is None:
+            set_value(name, value)

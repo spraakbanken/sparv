@@ -1660,6 +1660,7 @@ class Config(Any):
         conditions: list[Config] | None = None,
         *,
         transform: Callable[[Any], Any] | None = None,
+        deprecated_aliases: Iterable[str] = (),
     ) -> None:
         """Initialize class.
 
@@ -1681,6 +1682,7 @@ class Config(Any):
             const: Restrict the value to a constant.
             conditions: A list of `Config` objects with conditions that must also be met.
             transform: Optional conversion of the config value to the processor parameter during rule construction.
+            deprecated_aliases: Old names accepted in config files for this key, with a deprecation warning.
         """
         self.name = name
         self.default = default
@@ -1695,6 +1697,7 @@ class Config(Any):
         self.const = const
         self.conditions = conditions or []
         self.transform = transform
+        self.deprecated_aliases = tuple(deprecated_aliases)
 
 
 class Wildcard(str):

@@ -943,6 +943,39 @@ def find_implicit_classes() -> None:
                 annotation_classes["implicit_classes"][cls] = annotation
 
 
+def _validate_config_names(cfg: Config, module_name: str, declared_in: str) -> None:
+    """Check that the config name and its aliases can be added to the config structure.
+
+    Raises:
+        SparvErrorMessage: If a name is malformed or conflicts with another config path.
+    """
+    declared_names = []
+    for name in (cfg.name, *cfg.deprecated_aliases):
+        if not name.startswith(f"{module_name}."):
+            raise SparvErrorMessage(
+                f"Config option '{name}' in module '{module_name}' doesn't include module name as prefix."
+            )
+        parts = name.split(".")
+        if not all(parts):
+            raise SparvErrorMessage(f"Config option '{name}' contains an empty path segment.")
+        if any(
+            name == other or name.startswith(other + ".") or other.startswith(name + ".") for other in declared_names
+        ):
+            raise SparvErrorMessage(f"Config name '{name}' overlaps with another name for '{cfg.name}'.")
+        declared_names.append(name)
+
+        section = sparv_config.config_structure
+        for key in parts:
+            if isinstance(section.get("_cfg"), Config):
+                # A config variable has already been declared at this path.
+                raise SparvErrorMessage(f"The config variable '{name}' overlaps with an existing config option.")
+            if key not in section:
+                break
+            section = section[key]
+        else:
+            raise SparvErrorMessage(f"The config variable '{name}' in '{declared_in}' has already been declared.")
+
+
 def handle_config(
     cfg: Config, module_name: str, rule_name: str | None = None, language: list[str] | None = None
 ) -> None:
@@ -955,23 +988,12 @@ def handle_config(
         language: List of supported languages.
 
     Raises:
-        SparvErrorMessage: If the config variable doesn't include the module name as prefix, or if the config variable
-            has already been declared, or if the config variable is missing a description.
+        SparvErrorMessage: If a name is malformed, conflicts with another config path, or lacks a description.
     """
-    if not cfg.name.startswith(f"{module_name}."):
-        raise SparvErrorMessage(
-            f"Config option '{cfg.name}' in module '{module_name}' doesn't include module name as prefix."
-        )
-    # Check that config variable hasn't already been declared
-    prev = sparv_config.config_structure
-    for k in cfg.name.split("."):
-        if k not in prev:
-            break
-        prev = prev[k]
-    else:
-        raise SparvErrorMessage(
-            f"The config variable '{cfg.name}' in '{rule_name or module_name}' has already been declared."
-        )
+    _validate_config_names(cfg, module_name, rule_name or module_name)
+    if not cfg.description:
+        raise SparvErrorMessage(f"Missing description for configuration key '{cfg.name}' in module '{module_name}'.")
+    sparv_config.resolve_deprecated_aliases(cfg)
     if cfg.default is not None:
         sparv_config.set_default(cfg.name, cfg.default)
     if language:
@@ -988,8 +1010,6 @@ def handle_config(
         if suffixes:
             cfg.conditions.append(Config("metadata.variety", datatype=str, choices=suffixes))
     sparv_config.add_to_structure(cfg, annotator=rule_name)
-    if not cfg.description:
-        raise SparvErrorMessage(f"Missing description for configuration key '{cfg.name}' in module '{module_name}'.")
 
 
 def _expand_class(cls: str) -> str | None:

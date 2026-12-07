@@ -449,7 +449,7 @@ def build_json_schema(config_structure: dict) -> dict:
 
             elif "_cfg" in value:  # A leaf node with a Config object
                 try:
-                    prop, condition = handle_property(value["_cfg"])
+                    prop, condition = handle_property(value["_cfg"], deprecated=value.get("_deprecated_alias", False))
                 except ValueError:
                     full_key = f"{parent_name}.{key}" if parent_name else key
                     raise ValueError(f"Unsupported datatype for '{full_key}': '{value['_cfg'].datatype}'") from None
@@ -470,11 +470,14 @@ def build_json_schema(config_structure: dict) -> dict:
 
         return conditionals
 
-    def handle_property(cfg: Config) -> tuple[BaseProperty | list[BaseProperty], tuple[Object, ...]]:
+    def handle_property(
+        cfg: Config, deprecated: bool = False
+    ) -> tuple[BaseProperty | list[BaseProperty], tuple[Object, ...]]:
         """Handle a property and its conditions.
 
         Args:
             cfg: A Config object.
+            deprecated: Whether this property is a deprecated name for the config option.
 
         Returns:
             A tuple with two values. The first is either a datatype object or a list of datatype objects, and the
@@ -484,9 +487,12 @@ def build_json_schema(config_structure: dict) -> dict:
             ValueError: If the datatype is not supported.
         """
         kwargs = {}
-        if cfg.description:
+        if deprecated:
+            kwargs["deprecated"] = True
+            kwargs["description"] = f"Deprecated. Use '{cfg.name}' instead."
+        elif cfg.description:
             kwargs["description"] = cfg.description
-        if cfg.default is not None:
+        if not deprecated and cfg.default is not None:
             kwargs["default"] = cfg.default
         if cfg.const is not None:
             kwargs["const"] = cfg.const
