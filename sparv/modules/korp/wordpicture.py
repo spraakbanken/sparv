@@ -1,5 +1,6 @@
 """Create files needed for the word picture in Korp."""
 
+import hashlib
 import pickle
 import re
 from collections import defaultdict
@@ -785,6 +786,27 @@ def _wordpicture_sql(
     logger.info("Done creating SQL files for %s", log_label)
 
 
+def _staging_table_base(db_table: str) -> str:
+    """Derive a short, unique base name for staging tables from the final table name.
+
+    Args:
+        db_table: The name of the final table.
+
+    Returns:
+        A 40-character base with room for any Word Picture table suffix.
+    """
+    digest = hashlib.blake2b(db_table.encode(), digest_size=16).hexdigest()
+    return f"_wp_tmp_{digest}"
+
+
+def _drop_wordpicture_tables(sql: MySQL, db_table: str, suffixes: list[str]) -> None:
+    """Drop the final tables and any staging tables left by an interrupted import."""
+    staging_base = _staging_table_base(db_table)
+    final_tables = [db_table + suffix for suffix in suffixes]
+    staging_tables = [staging_base + suffix for suffix in suffixes]
+    sql.drop_table(*final_tables, *staging_tables)
+
+
 def _write_strings_sql(
     strings: dict,
     sql_file: str,
@@ -792,7 +814,7 @@ def _write_strings_sql(
     sort: bool = False,
 ) -> None:
     """Write the Word Picture string data to an SQL file."""
-    temp_table = f"temp_{db_table}_strings"
+    temp_table = f"{_staging_table_base(db_table)}_strings"
     final_table = f"{db_table}_strings"
     max_pos_length = max((len(pos) for _, pos, _ in strings), default=1)
 
@@ -844,7 +866,7 @@ def _write_sql(
     sort: bool = False,
 ) -> None:
     """Write the Word Picture data (excluding strings) to an SQL file."""
-    temp_db_table = "temp_" + db_table
+    temp_db_table = _staging_table_base(db_table)
     mysql = MySQL(output=sql_file, append=True)
 
     if first:
@@ -1000,7 +1022,7 @@ def uninstall_wordpicture_strings(
     """
     db_table = table_name + "_" + corpus.upper()
     sql = MySQL(database=db_name, host=host)
-    sql.drop_table(db_table + "_strings")
+    _drop_wordpicture_tables(sql, db_table, ["_strings"])
 
     install_marker.remove()
     marker.write()
@@ -1055,6 +1077,7 @@ for installation in (
         db_name: str = Config("korp.mysql_dbname"),
         table_name: str = Config("korp.wordpicture_table"),
         host: str | None = Config("korp.remote_host"),
+        _table_suffix: str = installation["suffix"],
     ) -> None:
         """Remove Korp's Word Picture data from database.
 
@@ -1065,12 +1088,15 @@ for installation in (
             db_name: Name of the database.
             table_name: Name of database table.
             host: Remote host.
+            _table_suffix: Base table suffix for this Word Picture variant.
         """
-        db_table = table_name + "_" + corpus.upper()
-        tables = ["", "_strings", "_rel", "_head_rel", "_dep_rel", "_sentences"]
+        db_table = table_name + "_" + corpus.upper() + _table_suffix
+        suffixes = ["", "_rel", "_head_rel", "_dep_rel", "_sentences"]
+        if not _table_suffix:
+            suffixes.append("_strings")
 
         sql = MySQL(database=db_name, host=host)
-        sql.drop_table(*[db_table + t for t in tables], *["temp_" + db_table + t for t in tables])
+        _drop_wordpicture_tables(sql, db_table, suffixes)
 
         install_marker.remove()
         marker.write()
