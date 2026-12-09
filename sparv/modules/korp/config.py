@@ -325,6 +325,11 @@ def config(
     if filters:
         config_dict["attribute_filters"] = []
         for a in filters:
+            if a not in export_names:
+                logger.warning(
+                    "Annotation %r specified in 'korp.filters' is not present in the corpus. It will be ignored.", a
+                )
+                continue
             config_dict["attribute_filters"].append(cwb_escape(export_names[a].replace(":", "_")))
 
     with Path(out).open("w", encoding="utf-8") as out_yaml:
