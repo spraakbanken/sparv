@@ -129,12 +129,9 @@ def _cmp_dirs(a: Path, b: Path, ignore: list | None = None, ok: bool = True) -> 
     # Compare non XML files
     common_no_xml = [f for f in dirs_cmp.common_files if not f.endswith(".xml")]
     _match, mismatch, errors = filecmp.cmpfiles(a, b, common_no_xml, shallow=False)
-    if len(mismatch) > 0:
-        print_error(f"Some files did not match in {a}: {', '.join(mismatch)}")
-        for filename in mismatch:
-            print("\n" + filename)
-            _filediff(a / filename, b / filename)
-        ok = False
+    for filename in mismatch:
+        if _filediff(a / filename, b / filename):
+            ok = False
     if len(errors) > 0:
         print_error(f"Some files could not be compared: {', '.join(errors)}")
         ok = False
@@ -154,31 +151,63 @@ def _cmp_dirs(a: Path, b: Path, ignore: list | None = None, ok: bool = True) -> 
     return ok
 
 
-def _filediff(a: Path, b: Path) -> None:
-    """Print a unified diff of files a and b.
+def _filediff(a: Path, b: Path) -> bool:
+    """Print a unified diff of files a and b and return whether they differ.
 
     Args:
         a: Path to the first file.
         b: Path to the second file.
+
+    Returns:
+        True if the files differ.
     """
     try:
-        # Try opening as pickle files first
-        a_contents = pickle.load(a.open("rb"))
-        a_contents = a_contents.splitlines() if isinstance(a_contents, str) else list(map(str, a_contents))
-
-        b_contents = pickle.load(b.open("rb"))
-        b_contents = b_contents.splitlines() if isinstance(b_contents, str) else list(map(str, b_contents))
-    except pickle.UnpicklingError:
+        a_values = _read_pickles(a)
+        b_values = _read_pickles(b)
+    except (pickle.UnpicklingError, EOFError, ValueError):
         # Compare as text files
         a_contents = a.read_text(encoding="utf-8").splitlines()
         b_contents = b.read_text(encoding="utf-8").splitlines()
+    else:
+        if a_values == b_values:
+            return False
+        a_contents = _pickle_lines(a_values)
+        b_contents = _pickle_lines(b_values)
 
+    print_error(f"Files did not match: {a} and {b}")
     diff = difflib.unified_diff(a_contents, b_contents, fromfile=str(a), tofile=str(b))
     for i, line in enumerate(diff):
         if i > MAX_DIFF_LINES - 1:
             print("...")
             break
         print(line.strip())
+    return True
+
+
+def _read_pickles(path: Path) -> list:
+    """Read all pickle records, flattening annotation chunks.
+
+    Returns:
+        The records, or annotation values if all records are lists.
+    """
+    with path.open("rb") as f:
+        records = []
+        while f.tell() < path.stat().st_size:
+            records.append(pickle.load(f))
+    if records and all(isinstance(record, list) for record in records):
+        return [item for record in records for item in record]
+    return records
+
+
+def _pickle_lines(values: list) -> list[str]:
+    """Format pickle values for a readable diff.
+
+    Returns:
+        Lines representing the values.
+    """
+    if len(values) == 1 and isinstance(values[0], str):
+        return values[0].splitlines()
+    return list(map(str, values))
 
 
 def _xml_filediff(a: Path, b: Path) -> bool:
