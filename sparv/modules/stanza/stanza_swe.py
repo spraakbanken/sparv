@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import warnings
+from pickle import UnpicklingError
 from types import ModuleType
 from typing import TYPE_CHECKING
 
@@ -539,8 +540,10 @@ def _create_pipeline(stanza: ModuleType, nlp_args: dict, resources_file: Model) 
         Stanza pipeline.
 
     Raises:
-        SparvErrorMessage: If the resources file is missing or invalid.
-        KeyError: If the Stanza pipeline cannot be created due to other errors.
+        SparvErrorMessage: If the resources file or a Swedish model needs to be updated.
+        KeyError: If Stanza reports another missing key while loading the pipeline.
+        RuntimeError: If Stanza reports another runtime error while loading the pipeline.
+        UnpicklingError: If Stanza reports another checkpoint loading error.
     """
     # Silence warning about Stanza using torch.load with weights_only=False
     # https://github.com/stanfordnlp/stanza/issues/1429
@@ -554,6 +557,34 @@ def _create_pipeline(stanza: ModuleType, nlp_args: dict, resources_file: Model) 
                 "Stanza has been updated and the resources file for the Swedish model needs to be recreated. "
                 f"Delete the file {resources_file.name!r} and rerun Sparv."
             ) from None
+        if e.args[0] == "charlm_forward_file":
+            raise SparvErrorMessage(
+                "Stanza has been updated and the Swedish models currently in use are incompatible with this version. "
+                f"Move or delete the directory '{resources_file.path.parent}' and rerun Sparv to download the updated "
+                "models."
+            ) from None
         raise e
+    except UnpicklingError as e:
+        if "with a checkpoint that is not in the zipfile format" in str(e):
+            raise SparvErrorMessage(
+                "A Swedish Stanza model uses an old checkpoint format that this version of PyTorch cannot load. "
+                f"Move or delete the directory '{resources_file.path.parent}' and rerun Sparv to download the updated "
+                "models."
+            ) from None
+        raise
+    except RuntimeError as e:
+        parser_path = nlp_args.get("depparse_model_path")
+        message = str(e)
+        old_parser_shape = (
+            "size mismatch for deprel.scorer.W_bilin.bias: copying a param with shape torch.Size([66]) "
+            "from checkpoint, the shape in current model is torch.Size([62])"
+        )
+        if parser_path and "loading state_dict for GraphParser" in message and old_parser_shape in message:
+            raise SparvErrorMessage(
+                f"The Swedish Stanza dependency parser at '{parser_path}' is incompatible with this version of Stanza. "
+                "If Sparv downloaded this file, delete it and rerun Sparv to download the updated parser. "
+                "If you installed it manually, replace it with a compatible checkpoint."
+            ) from None
+        raise
 
     return nlp

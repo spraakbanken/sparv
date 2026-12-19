@@ -38,7 +38,7 @@ def stanza_pretrain_model(_model: ModelOutput = ModelOutput("stanza/swe/sv_talba
         _model: The pretrain model to be downloaded.
     """
     zip_model = Model("stanza/swe/stanza_pretrain.zip")
-    zip_model.download("https://svn.spraakdata.gu.se/sb-arkiv/!svn/bc/246558/pub/stanza/stanza_pretrain.zip")
+    zip_model.download("https://svn.spraakdata.gu.se/sb-arkiv/!svn/bc/247552/pub/stanza/stanza_pretrain.zip")
     zip_model.unzip()
     zip_model.remove()
 
@@ -51,7 +51,7 @@ def stanza_pos_model(_model: ModelOutput = ModelOutput("stanza/swe/pos/sv_talban
         _model: The POS-tagging model to be downloaded.
     """
     zip_model = Model("stanza/swe/pos/synt_stanza_full2.zip")
-    zip_model.download("https://svn.spraakdata.gu.se/sb-arkiv/!svn/bc/230835/pub/stanza/morph_stanza_full2.zip")
+    zip_model.download("https://svn.spraakdata.gu.se/sb-arkiv/!svn/bc/247552/pub/stanza/morph_stanza_full2.zip")
     zip_model.unzip()
     zip_model.remove()
 
@@ -64,7 +64,7 @@ def stanza_lem_model(_model: ModelOutput = ModelOutput("stanza/swe/lem/sv_suc_le
         _model: The lemmatization model to be downloaded.
     """
     zip_model = Model("stanza/swe/lem/lem_stanza.zip")
-    zip_model.download("https://svn.spraakdata.gu.se/sb-arkiv/!svn/bc/230835/pub/stanza/lem_stanza.zip")
+    zip_model.download("https://svn.spraakdata.gu.se/sb-arkiv/!svn/bc/247552/pub/stanza/lem_stanza.zip")
     zip_model.unzip()
     zip_model.remove()
 
@@ -77,7 +77,7 @@ def stanza_dep_model(_model: ModelOutput = ModelOutput("stanza/swe/dep/sv_talban
         _model: The dependency model file to be downloaded.
     """
     zip_model = Model("stanza/swe/dep/synt_stanza_full2.zip")
-    zip_model.download("https://svn.spraakdata.gu.se/sb-arkiv/!svn/bc/230835/pub/stanza/synt_stanza_full2.zip")
+    zip_model.download("https://svn.spraakdata.gu.se/sb-arkiv/!svn/bc/247552/pub/stanza/synt_stanza_full2.zip")
     zip_model.unzip()
     zip_model.remove()
 
