@@ -1793,8 +1793,8 @@ class Model(Base):
             Get the path to the model file as a `Path` object.
         """
         return_path = Path(self.name)
-        # Return as is, if path is absolute, models dir is already included, or if relative path to a file that exists
-        if return_path.is_absolute() or paths.models_dir in return_path.parents or return_path.is_file():
+        # Return as is, if path is absolute, models dir is already included, or if a relative path exists.
+        if return_path.is_absolute() or paths.models_dir in return_path.parents or return_path.exists():
             return return_path
         else:  # noqa: RET505
             return paths.models_dir / return_path
