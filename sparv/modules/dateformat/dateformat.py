@@ -51,8 +51,8 @@ logger = get_logger(__name__)
             "dateformat.date_outformat",
             default="%Y%m%d",
             description="Desired format of the formatted dates, specified using the same format codes as for the "
-            "in-format. Several formats can be specified separated by '|'. They will be tied to their respective "
-            "in-format.",
+            "in-format. %Y always outputs a four-digit year. Several formats can be specified separated by '|'. "
+            "They will be tied to their respective in-format.",
             datatype=str,
         ),
         Config(
@@ -209,6 +209,17 @@ def resolution(
 
     # Write time resolution file
     out_resolution.write(resolutions)
+
+
+def _format_datetime(value: datetime.datetime, out_format: str) -> str:
+    """Format a date with a four-digit year regardless of the platform's strftime.
+
+    Returns:
+        The formatted date string.
+    """
+    # Match escaped percent signs first so that %%Y stays literal.
+    out_format = re.sub(r"%%|%Y", lambda match: "%%" if match[0] == "%%" else f"{value.year:04d}", out_format)
+    return value.strftime(out_format)
 
 
 def _formatter(
@@ -369,13 +380,13 @@ def _formatter(
                             raise ValueError
                     fromdates.append(datetime.datetime.strptime(v, infs[i]))
                 if len(fromdates) == 1 or out_to:
-                    ofrom[index] = fromdates[0].strftime(
-                        out_format_list[0] if len(out_format_list) == 1 else out_format_list[tries - 1]
+                    ofrom[index] = _format_datetime(
+                        fromdates[0], out_format_list[0] if len(out_format_list) == 1 else out_format_list[tries - 1]
                     )
                 else:
                     outstrings = [
-                        fromdate.strftime(
-                            out_format_list[0] if len(out_format_list) == 1 else out_format_list[tries - 1]
+                        _format_datetime(
+                            fromdate, out_format_list[0] if len(out_format_list) == 1 else out_format_list[tries - 1]
                         )
                         for fromdate in fromdates
                     ]
@@ -450,8 +461,8 @@ def _formatter(
                         continue
                     add = relativedelta(**{smallest_unit: 1})  # type: ignore
                     todates = [todate + add - relativedelta(seconds=1) for todate in todates]
-                    oto[index] = todates[-1].strftime(
-                        out_format_list[0] if len(out_format_list) == 1 else out_format_list[tries - 1]
+                    oto[index] = _format_datetime(
+                        todates[-1], out_format_list[0] if len(out_format_list) == 1 else out_format_list[tries - 1]
                     )
                     break
                 except ValueError:

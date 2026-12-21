@@ -94,6 +94,7 @@
 - Fixed Korp `uninstall_timespan`, which incorrectly required the corpus language to be Swedish.
 - Fixed export names so multiple SBX frequency list variants can be requested in the same run.
 - ZIP-compressed frequency lists now store the CSV at the root of the archive.
+- Date formatting with `%Y` now pads years below 1000 to four digits on all platforms.
 
 ## [5.3.1] - 2025-08-20
 
